@@ -589,6 +589,55 @@
       color: #16a34a;
     }
 
+    .modal-icon.record {
+      background: linear-gradient(135deg, #fef3c7, #fde68a);
+      color: #b45309;
+      box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.18);
+      animation: recordPop 0.55s cubic-bezier(0.22, 1.4, 0.36, 1) forwards;
+    }
+
+    @keyframes recordPop {
+      0% { transform: scale(0.5) rotate(-12deg); opacity: 0; }
+      70% { transform: scale(1.12) rotate(4deg); opacity: 1; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+
+    .modal-card.new-record {
+      border: 2px solid #f59e0b;
+      box-shadow: 0 22px 50px rgba(245, 158, 11, 0.25), 0 12px 30px rgba(15, 23, 42, 0.22);
+    }
+
+    .record-badge {
+      display: none;
+      align-self: center;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      box-shadow: 0 4px 12px rgba(234, 88, 12, 0.3);
+    }
+
+    .modal-card.new-record .record-badge {
+      display: inline-block;
+    }
+
+    .stat-box.record-highlight .stat-value {
+      color: #d97706;
+    }
+
+    #confettiCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 60;
+    }
+
     .modal-card h2 {
       margin: 0;
       font-size: 21px;
@@ -723,10 +772,13 @@
     </div>
   </main>
 
+  <canvas id="confettiCanvas" aria-hidden="true"></canvas>
+
   <!-- End-of-Game Modal (Win or 3-Mistake Fail) -->
   <div id="gameModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <div class="modal-card">
+    <div id="modalCard" class="modal-card">
       <div id="modalIcon" class="modal-icon"></div>
+      <span id="recordBadge" class="record-badge">New Personal Best</span>
       <h2 id="modalTitle"></h2>
       <p id="modalDesc"></p>
       <div class="modal-stats">
@@ -734,7 +786,7 @@
           <span class="stat-label">Time</span>
           <span id="modalTime" class="stat-value">00:00</span>
         </div>
-        <div class="stat-box">
+        <div id="modalBestBox" class="stat-box">
           <span class="stat-label">Best (<span id="modalDiffLabel">Easy</span>)</span>
           <span id="modalBest" class="stat-value">--:--</span>
         </div>
@@ -799,6 +851,9 @@
       const soundIconOnEl = document.getElementById('soundIconOn');
       const soundIconOffEl = document.getElementById('soundIconOff');
       const modalEl = document.getElementById('gameModal');
+      const modalCardEl = document.getElementById('modalCard');
+      const modalBestBoxEl = document.getElementById('modalBestBox');
+      const confettiCanvas = document.getElementById('confettiCanvas');
       const modalIconEl = document.getElementById('modalIcon');
       const modalTitleEl = document.getElementById('modalTitle');
       const modalDescEl = document.getElementById('modalDesc');
@@ -882,19 +937,22 @@
             gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
             osc.start(now);
             osc.stop(now + 0.04);
-          } else if (type === 'win') {
-            [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+          } else if (type === 'win' || type === 'record') {
+            const notes = type === 'record'
+              ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
+              : [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((freq, idx) => {
               const o = audioCtx.createOscillator();
               const g = audioCtx.createGain();
-              o.type = 'sine';
+              o.type = type === 'record' ? 'triangle' : 'sine';
               o.connect(g);
               g.connect(audioCtx.destination);
-              const t = now + idx * 0.09;
+              const t = now + idx * 0.085;
               o.frequency.setValueAtTime(freq, t);
               g.gain.setValueAtTime(0.09, t);
-              g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+              g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
               o.start(t);
-              o.stop(t + 0.25);
+              o.stop(t + 0.28);
             });
           }
         } catch (e) {}
@@ -1200,8 +1258,6 @@
         }
         state.won = true;
         if (timerId) clearInterval(timerId);
-        playTone('win');
-
         const prevBest = state.bestTimes[state.difficulty];
         let isNewBest = false;
         if (prevBest === null || state.seconds < prevBest) {
@@ -1209,8 +1265,9 @@
           saveBestTimes();
           isNewBest = true;
         }
+        playTone(isNewBest ? 'record' : 'win');
         renderStatus();
-        showWinModal(isNewBest);
+        showWinModal(isNewBest, prevBest);
       }
 
       function triggerGameOver() {
@@ -1220,6 +1277,8 @@
       }
 
       function showFailModal() {
+        modalCardEl.classList.remove('new-record');
+        modalBestBoxEl.classList.remove('record-highlight');
         modalIconEl.className = 'modal-icon fail';
         modalIconEl.textContent = '✕';
         modalTitleEl.textContent = 'Too Many Mistakes';
@@ -1238,13 +1297,88 @@
         modalEl.classList.add('open');
       }
 
-      function showWinModal(isNewBest) {
-        modalIconEl.className = 'modal-icon win';
-        modalIconEl.textContent = '✓';
-        modalTitleEl.textContent = isNewBest ? 'New Best Time!' : 'Puzzle Solved!';
-        modalDescEl.textContent = 'Great job completing this ' + DIFFICULTIES[state.difficulty].label + ' puzzle with ' + state.mistakes + ' mistake' + (state.mistakes === 1 ? '' : 's') + '.';
+      let confettiRaf = null;
+      function launchConfetti() {
+        if (!confettiCanvas) return;
+        const cctx = confettiCanvas.getContext('2d');
+        const dpr = window.devicePixelRatio || 1;
+        const W = window.innerWidth;
+        const H = window.innerHeight;
+        confettiCanvas.width = Math.floor(W * dpr);
+        confettiCanvas.height = Math.floor(H * dpr);
+        cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const colors = ['#2563eb', '#16a34a', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
+        const pieces = Array.from({ length: 110 }, function () {
+          const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.4;
+          const speed = 5 + Math.random() * 9;
+          return {
+            x: W * (0.2 + Math.random() * 0.6),
+            y: H * 0.45,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 2,
+            w: 6 + Math.random() * 5,
+            h: 4 + Math.random() * 4,
+            rot: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 0.22,
+            col: colors[Math.floor(Math.random() * colors.length)]
+          };
+        });
+
+        if (confettiRaf) cancelAnimationFrame(confettiRaf);
+        const start = performance.now();
+        function frame(now) {
+          const elapsed = now - start;
+          cctx.clearRect(0, 0, W, H);
+          const alpha = elapsed > 2000 ? Math.max(0, 1 - (elapsed - 2000) / 800) : 1;
+          cctx.globalAlpha = alpha;
+          for (let i = 0; i < pieces.length; i++) {
+            const p = pieces[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.24;
+            p.vx *= 0.99;
+            p.rot += p.vr;
+            cctx.save();
+            cctx.translate(p.x, p.y);
+            cctx.rotate(p.rot);
+            cctx.fillStyle = p.col;
+            cctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+            cctx.restore();
+          }
+          if (elapsed < 2850) {
+            confettiRaf = requestAnimationFrame(frame);
+          } else {
+            cctx.clearRect(0, 0, W, H);
+            confettiRaf = null;
+          }
+        }
+        confettiRaf = requestAnimationFrame(frame);
+      }
+
+      function showWinModal(isNewBest, prevBest) {
+        const diffLabel = DIFFICULTIES[state.difficulty].label;
+        modalCardEl.classList.toggle('new-record', !!isNewBest);
+        modalBestBoxEl.classList.toggle('record-highlight', !!isNewBest);
+        if (isNewBest) {
+          modalIconEl.className = 'modal-icon record';
+          modalIconEl.textContent = '🏆';
+          modalTitleEl.textContent = 'New Best Time!';
+          if (prevBest !== null && prevBest !== undefined) {
+            const shaved = prevBest - state.seconds;
+            modalDescEl.textContent = 'You beat your previous ' + diffLabel + ' record (' + formatTime(prevBest) + ') by ' + formatTime(shaved) + '!';
+          } else {
+            modalDescEl.textContent = 'You set your first ' + diffLabel + ' record with ' + state.mistakes + ' mistake' + (state.mistakes === 1 ? '' : 's') + '!';
+          }
+          launchConfetti();
+        } else {
+          modalIconEl.className = 'modal-icon win';
+          modalIconEl.textContent = '✓';
+          modalTitleEl.textContent = 'Puzzle Solved!';
+          modalDescEl.textContent = 'Great job completing this ' + diffLabel + ' puzzle with ' + state.mistakes + ' mistake' + (state.mistakes === 1 ? '' : 's') + '.';
+        }
         modalTimeEl.textContent = formatTime(state.seconds);
-        modalDiffLabelEl.textContent = DIFFICULTIES[state.difficulty].label;
+        modalDiffLabelEl.textContent = diffLabel;
         modalBestEl.textContent = formatTime(state.bestTimes[state.difficulty]);
         modalPrimaryBtn.textContent = 'Play New Puzzle';
         modalPrimaryBtn.onclick = function () {
